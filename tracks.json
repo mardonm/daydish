@@ -1,0 +1,19 @@
+---
+layout: null
+---
+{% assign mp3 = site.static_files | sort: 'path' %}
+{
+{% for dir in (1..2) %}
+{% if dir == 1 %}{% assign folder = 'music' %}{% else %}{% assign folder = 'radio' %}{% endif %}
+"{{ folder }}": [
+{% assign comma = false %}
+{% for file in mp3 %}
+{% assign parts = file.path | split: '/' %}
+{% assign ext = file.extname | downcase %}
+{% if parts.size == 3 and parts[1] == folder and ext == '.mp3' %}
+{% if comma %},{% endif %}{{ file.name | jsonify }}{% assign comma = true %}
+{% endif %}
+{% endfor %}
+]{% unless forloop.last %},{% endunless %}
+{% endfor %}
+}
