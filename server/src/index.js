@@ -1,12 +1,14 @@
 // Общий мир «Ночного Ташкента». Один Durable Object = один город.
 // Игроки присылают своё положение, сервер проверяет его и пересылает остальным.
-// Голос и чат получают все в городе. Ничего не записывается: ни ники, ни маршруты, ни разговоры.
+// Голос и чат получают все в городе. Метки и маршруты на карте живут, пока игрок в городе.
+// Ничего не записывается: ни ники, ни поездки, ни разговоры.
 import { DurableObject } from "cloudflare:workers";
 
 const MAX_PLAYERS = 32;          // верхняя граница; рассчитано на 10
 const AFK_MS = 10 * 60 * 1000;   // убрать стоящего без движения
 const LOST_MS = 150 * 1000;      // связь пропала, а сокет не закрылся
 const CHAT_MAX = 200;            // длина сообщения в чате
+const PINS = 4, ROUTE = 40;      // меток и точек маршрута у одного игрока
 const STATE_BYTES = 29, VOICE_BYTES = 962;
 const COLORS = ["#ff4d4d", "#ff9a2e", "#ffe23d", "#6fdc4a", "#1fd1a5", "#35c8ff", "#4f7dff", "#a66bff", "#ff6fcb", "#f4f4f4", "#c08850"];
 
@@ -30,6 +32,12 @@ export default {
 };
 
 const clean = (v, n) => Array.from(String(v ?? "").normalize("NFC").replace(/\s+/g, " ").replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "").trim()).slice(0, n).join("").trim();
+// Точки приходят плоским списком x, y, x, y… в целых метрах.
+const points = (v, n) => {
+  if (!Array.isArray(v)) return [];
+  const a = v.slice(0, n * 2).map(x => Math.round(+x));
+  return a.length % 2 || a.some(x => !(Math.abs(x) <= 3300)) ? [] : a;
+};
 const cleanName = v => clean(v, 16) || "Гость";
 
 export class World extends DurableObject {
@@ -54,7 +62,7 @@ export class World extends DurableObject {
 
   save(ws, p) {
     p.saved = Date.now();
-    ws.serializeAttachment({ id: p.id, name: p.name, color: p.color, sid: p.sid, joined: p.joined, moved: p.moved, seen: p.seen, x: p.x, y: p.y, state: p.state ? Array.from(p.state) : null });
+    ws.serializeAttachment({ id: p.id, name: p.name, color: p.color, sid: p.sid, joined: p.joined, moved: p.moved, seen: p.seen, x: p.x, y: p.y, pins: p.pins, path: p.path, state: p.state ? Array.from(p.state) : null });
   }
 
   tell(data, except) {
@@ -79,10 +87,10 @@ export class World extends DurableObject {
       const least = Math.min(...busy.values()), free = COLORS.filter(c => busy.get(c) === least);
       color = free.includes(m.c) ? m.c : free[Math.floor(Math.random() * free.length)];
     }
-    const p = { id, name: cleanName(m.n), color, sid, joined, moved: now, seen: now, x: null, y: null, state: old?.[1].state || null, tokens: 60, refill: now, saved: 0 };
+    const p = { id, name: cleanName(m.n), color, sid, joined, moved: now, seen: now, x: null, y: null, pins: old?.[1].pins || [], path: old?.[1].path || [], state: old?.[1].state || null, tokens: 60, refill: now, saved: 0 };
     this.people.set(ws, p);
     this.save(ws, p);
-    const card = p => ({ id: p.id, n: p.name, c: p.color });
+    const card = p => ({ id: p.id, n: p.name, c: p.color, p: p.pins, r: p.path });
     ws.send(JSON.stringify({ t: "w", me: card(p), all: [...this.people.values()].filter(o => o !== p).map(card) }));
     for (const o of this.people.values()) if (o !== p && o.state) ws.send(o.state);
     this.tell(JSON.stringify({ t: "+", p: card(p), back: !!old }), ws);
@@ -95,6 +103,7 @@ export class World extends DurableObject {
       let m; try { m = JSON.parse(data) } catch { return }
       if (m?.t === "j") this.join(ws, m);
       else if (m?.t === "c") this.chat(ws, m, now);
+      else if (m?.t === "m") this.mark(ws, m, now);
       return;
     }
     const p = this.people.get(ws);
@@ -128,6 +137,19 @@ export class World extends DurableObject {
     if (!text || p.words < 1) return;
     p.words--; p.moved = now;
     this.tell(JSON.stringify({ t: "c", id: p.id, m: text }));
+  }
+
+  mark(ws, m, now) {
+    const p = this.people.get(ws);
+    if (!p) return;
+    p.seen = p.moved = now;
+    // Двенадцать изменений подряд, дальше не чаще пяти в секунду. Игра сама отправляет реже.
+    p.edits = Math.min(12, (p.edits ?? 12) + (now - (p.editsAt || now)) / 200); p.editsAt = now;
+    if (p.edits < 1) return;
+    p.edits--;
+    p.pins = points(m.p, PINS); p.path = points(m.r, ROUTE);
+    this.save(ws, p);
+    this.tell(JSON.stringify({ t: "m", id: p.id, p: p.pins, r: p.path }), ws);
   }
 
   drop(ws) {

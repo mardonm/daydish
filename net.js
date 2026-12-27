@@ -56,16 +56,24 @@ function clear(){for(const r of others.values())drop(r);others.clear();rows.clea
 function text(t){
  if(t==='q')return;let m;try{m=JSON.parse(t)}catch{return}
  if(m.t==='w'){me={id:m.me.id,n:m.me.n,c:m.me.c};tries=0;joinedAt=now();protectUntil=now()+5000;sentKey='';
-  for(const r of others.values())drop(r);others.clear();rows.clear();m.all.forEach(add);status('','ok');list()}
+  for(const r of others.values())drop(r);others.clear();rows.clear();m.all.forEach(add);status('','ok');list();if(MAP51.own.length||MAP51.line.length)api.marked()}
  else if(m.t==='+'){const had=others.has(m.p.id);add(m.p);if(!had&&!m.back)say(m.p.n,m.p.c,'въехал в город');list()}
  else if(m.t==='c'){const mine=m.id===me?.id,r=mine?me:others.get(m.id);if(mine)clearTimeout(waiting);if(r)say(r.n,r.c,null,String(m.m).slice(0,400))}
+ else if(m.t==='m'){const r=others.get(m.id);if(r)setMarks(r,m)}
  else if(m.t==='-'){const r=others.get(m.id);if(r){others.delete(m.id);rows.delete(m.id);drop(r);say(r.n,r.c,'уехал из города');api.others=others.size;list()}}
 }
 function add(p){
  if(p.id===me?.id)return;let r=others.get(p.id);
  if(!r)others.set(p.id,r={id:p.id,buf:[],off:null,jit:20,at:now(),muted:false,ghost:true,budget:3.2,apart:0,wheel:0,flags:0,talk:0});
- r.n=String(p.n).slice(0,32);r.c=/^#[0-9a-f]{6}$/i.test(p.c)?p.c:'#ffffff';r.rgb=parseInt(r.c.slice(1),16);api.others=others.size;return r}
-function drop(r){r.label?.kill();r.label=null;r.snd?.kill();r.snd=null;voice.forget(r.id)}
+ r.n=String(p.n).slice(0,32);r.c=/^#[0-9a-f]{6}$/i.test(p.c)?p.c:'#ffffff';r.rgb=parseInt(r.c.slice(1),16);api.others=others.size;if(p.p||p.r)setMarks(r,p);return r}
+// Метки и маршруты: свои отправляются целиком после каждого изменения, чужие хранятся вместе с игроком.
+const points=(v,n)=>Array.isArray(v)?v.slice(0,n*2).reduce((a,x,i,s)=>{if(i%2&&isFinite(x)&&isFinite(s[i-1]))a.push([+s[i-1],+x]);return a},[]):[];
+function setMarks(r,m){api.fresh=true;r.pins=points(m.p,4);r.path=points(m.r,40)}
+let marking=0;
+api.marked=()=>{clearTimeout(marking);marking=setTimeout(()=>{if(on50&&ws?.readyState===1&&me?.id)ws.send(JSON.stringify({t:'m',p:MAP51.own.flat(),r:MAP51.line.flat()}))},250)};
+api.marks=()=>[...others.values()].filter(r=>r.pins?.length||r.path?.length).map(r=>({n:r.n,c:r.c,p:r.pins||[],r:r.path||[]}));
+api.color=()=>me?.c;
+function drop(r){api.fresh=true;r.label?.kill();r.label=null;r.snd?.kill();r.snd=null;voice.forget(r.id)}
 
 function packet(b){
  const v=new DataView(b),r=others.get(v.getUint8(1));if(!r)return;
