@@ -373,13 +373,15 @@ function layout(){
  chat.style.bottom=round(H-top+9)+'px';log.style.maxHeight=max(26,min(H*.34,top-roof-58))+'px'}
 
 // Телепорт: на дорогу рядом с игроком, не чаще раза в 20 секунд.
-const JUMP_MS=20000;let jumped=-JUMP_MS;
-const cooling=()=>max(0,Math.ceil((jumped+JUMP_MS-now())/1000));
+const cooling=()=>C.wait65();
 function jumpTo(id){
  const r=others.get(id),o=r?.buf.at(-1);if(!o||cooling())return;
  const busy=[...others.values()].filter(p=>p!==r&&p.buf.length).map(p=>p.buf.at(-1));
  if(!window.testCity?.jump?.({x:o.x,y:o.y,z:o.z,a:o.a},busy))return flash('Рядом с игроком нет свободного места на дороге');
- jumped=now();protectUntil=now()+5000;list()}
+ C.jumped65();protectUntil=now()+5000;list()}
+// Телепорт на метку карты: места других машин и обновлённый счётчик в списке игроков.
+api.near=()=>[...others.values()].filter(p=>p.buf.length).map(p=>p.buf.at(-1));
+api.jumped=()=>{protectUntil=now()+5000;list()};
 
 const rows=new Map(),put=(e,s)=>{if(e.textContent!==s)e.textContent=s};
 function row(id,r,self){

@@ -36,7 +36,7 @@ const clean = (v, n) => Array.from(String(v ?? "").normalize("NFC").replace(/\s+
 const points = (v, n) => {
   if (!Array.isArray(v)) return [];
   const a = v.slice(0, n * 2).map(x => Math.round(+x));
-  return a.length % 2 || a.some(x => !(Math.abs(x) <= 3300)) ? [] : a;
+  return a.length % 2 || a.some(x => !(Math.abs(x) <= 22000)) ? [] : a;
 };
 const cleanName = v => clean(v, 16) || "Гость";
 
@@ -114,7 +114,7 @@ export class World extends DurableObject {
     const b = new Uint8Array(data);
     if (b[0] === 1 && b.length === STATE_BYTES) {
       const v = new DataView(data), x = v.getFloat32(6, true), y = v.getFloat32(10, true), z = v.getFloat32(14, true);
-      if (!(Math.abs(x) < 4000 && Math.abs(y) < 4000 && Math.abs(z) < 60)) return;
+      if (!(x >= -12000 && x <= 22000 && y >= -22000 && y <= 15000 && Math.abs(z) < 60)) return;
       if (p.x == null || Math.hypot(x - p.x, y - p.y) > 1) { p.x = x; p.y = y; p.moved = now }
       b[1] = p.id;
       p.state = b;
